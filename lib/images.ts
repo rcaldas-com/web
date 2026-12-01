@@ -219,6 +219,7 @@ async function refreshImageIncidents(db: Db, host: string) {
       summary: `${novas.length} imagem(ns) com versao nova em ${host}: ${novas.map((i) => `${i.project}/${i.service}`).join(', ')}`,
       detail: novas.map((i) => `${i.project}/${i.service} ${i.image}`).join('\n'),
       emailSubject: `imagens com versao nova em ${host}`,
+      resolvedNote: `A verificacao mais recente de ${host} nao acusou nenhuma imagem com versao nova.`,
     });
   } else {
     await resolveIncident(db, chave);
@@ -236,6 +237,7 @@ async function refreshBaseIncident(db: Db) {
       severity: 'warning',
       summary: `${apps.length} app(s) com imagem base nova: ${apps.map((a) => `${a.service} (${a.stale.map((s) => s.ref).join(', ')})`).join('; ')}`,
       emailSubject: 'apps com imagem base nova -- precisam de rebuild',
+      resolvedNote: 'Todos os apps estao construidos sobre a imagem base mais recente.',
     });
   } else {
     await resolveIncident(db, 'imagens-base');

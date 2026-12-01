@@ -123,6 +123,31 @@ mesma_imagem() {
   [[ -n "$a" && "$a" == "$b" ]]
 }
 
+# Plataforma deste host no formato do registry (linux/amd64, linux/arm64).
+plataforma() {
+  local a
+  case "$(uname -m)" in
+    x86_64) a=amd64 ;; aarch64|arm64) a=arm64 ;; armv7l) a=arm/v7 ;; *) a=$(uname -m) ;;
+  esac
+  printf 'linux/%s' "$a"
+}
+
+# Camadas (diff_ids) que a tag remota tem PARA ESTA PLATAFORMA, sem baixar
+# a imagem -- so' o config. O digest do indice muda quando o registry
+# republica qualquer variante: as imagens oficiais (mongo, redis, nginx)
+# trazem windows/amd64 no mesmo indice e ele e' refeito a cada poucos dias
+# sem tocar no linux/amd64. Comparar so' o indice dava "versao nova" que o
+# aplicar nao mudava -- 9 alertas no tp em 5 semanas, 11/2026. Imagem de
+# plataforma unica vem sem a chave da plataforma.
+camadas_remotas() {
+  timeout 30 docker buildx imagetools inspect "$1" --format '{{json .Image}}' 2>/dev/null \
+    | jq -c --arg p "$(plataforma)" 'if has("rootfs") then .rootfs.diff_ids else (.[$p].rootfs.diff_ids // empty) end' 2>/dev/null
+}
+
+camadas_locais() {
+  docker image inspect "$1" --format '{{json .RootFS.Layers}}' 2>/dev/null | jq -c '.' 2>/dev/null
+}
+
 if [[ $JSON == 1 ]]; then
   linhas=$(mktemp)
   while IFS=$'\t' read -r nome arquivos; do
@@ -157,7 +182,13 @@ if [[ $JSON == 1 ]]; then
             if [[ -z "$locais" ]]; then st=local
             elif [[ -z "$remoto" ]]; then st=$(motivo_remoto "$img")
             elif printf '%s\n' "$locais" | grep -qxF "$remoto"; then st=ok
-            else st=atualizar; fi
+            else
+              # Indice diferente: so' e' versao nova se o conteudo desta
+              # plataforma mudou. Sem resposta do config, fica "atualizar"
+              # (o aplicar confere de verdade, comparando o que o pull trouxe).
+              rc=$(camadas_remotas "$img")
+              if [[ -n "$rc" && "$rc" == "$(camadas_locais "$ref")" ]]; then st=ok; else st=atualizar; fi
+            fi
           fi
           printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$nome" "$svc" "$img" "$fixa" "$local_d" "$remoto" "$st"
         done

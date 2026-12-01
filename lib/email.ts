@@ -62,6 +62,8 @@ export async function sendIncidentEmail(params: {
   emailSubject?: string;
   detail?: string;
   resolved: boolean;
+  // Frase do email de resolucao; sem ela o template usa a de limite.
+  resolvedNote?: string;
   // Seletor LogQL do que explica ESTE alarme. Quando vem, o email leva o
   // trecho de log junto -- e' a diferenca entre "backup falhou" e saber
   // por que falhou sem abrir SSH. Ver upsertIncident em lib/monitor.ts.
@@ -89,6 +91,7 @@ export async function sendIncidentEmail(params: {
     summary: params.summary,
     detail: params.detail || '',
     resolved: params.resolved ? 'sim' : '',
+    resolvedNote: params.resolvedNote || '',
     hostUrl: `${APP_URL}/monitor/${params.host}`,
     // Botao separado do "Ver no Monitor": o Monitor mostra o ESTADO do
     // host (incidentes abertos, disco, tunel); o log mostra o que

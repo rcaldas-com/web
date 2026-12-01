@@ -339,6 +339,11 @@ export type MonitorIncident = {
   // quase sempre diferente do primeiro, e o Gmail nunca agruparia os dois
   // na mesma conversa.
   emailSubject?: string;
+  // Frase do email de resolucao. Sem ela o template diz "o host voltou
+  // para dentro do limite configurado", que so' faz sentido pra
+  // disco/memoria/cpu -- num alerta de imagens parecia um limite que
+  // nunca existiu.
+  resolvedNote?: string;
   openedAt: Date;
   updatedAt: Date;
   resolvedAt?: Date;
@@ -457,6 +462,8 @@ export async function upsertIncident(
     // Seletor LogQL do log que explica este incidente. Quando vem, o email
     // de abertura leva as ultimas linhas junto.
     logSelector?: string;
+    // Frase do email de resolucao (ver MonitorIncident.resolvedNote).
+    resolvedNote?: string;
   }
 ) {
   const now = new Date();
@@ -476,6 +483,7 @@ export async function upsertIncident(
     severity: params.severity,
     summary: params.summary,
     emailSubject,
+    resolvedNote: params.resolvedNote,
     openedAt: now,
     updatedAt: now,
     count: 1,
@@ -540,6 +548,7 @@ export async function resolveIncident(db: Db, key: string, notify = true) {
         // ter o MESMO assunto do de abertura, pro Gmail agrupar os dois.
         emailSubject: incident.emailSubject || incident.summary,
         resolved: true,
+        resolvedNote: incident.resolvedNote,
       });
     } catch (error) {
       console.error('incident resolved email failed:', error);
