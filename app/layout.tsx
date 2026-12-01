@@ -5,6 +5,7 @@ import Header from "@/components/header"
 import Footer from "@/components/footer"
 import Container from "@/components/container"
 import ImpersonateBanner from "@/components/impersonate-banner"
+import AutoRefresh from "@/components/AutoRefresh"
 import { getCurrentUser, hasRole, canAccessWallet } from "@/lib/auth"
 
 export const dynamic = 'force-dynamic';
@@ -72,6 +73,10 @@ export default async function RootLayout({
         />
       </head>
       <body className={`${inter.className} min-h-screen bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100`}>
+        {/* Atualização periódica do app inteiro, só pra quem está logado:
+            o convidado do Finance tem os dados no próprio navegador, e um
+            visitante anônimo não tem nada que mude por trás. */}
+        {user && <AutoRefresh global pollMs={30_000} minIntervalMs={30_000} />}
         <ImpersonateBanner />
         <Container>
           <Header

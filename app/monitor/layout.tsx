@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import AutoRefresh from '@/app/finance/AutoRefresh';
+import AutoRefresh from '@/components/AutoRefresh';
 import { MONITOR_REFRESH_MS } from '@/lib/monitor';
 
 // ATUALIZACAO 24/08/2026 -- por que existe o hostname monitor.rcaldas.com

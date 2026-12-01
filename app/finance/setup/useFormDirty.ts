@@ -37,6 +37,12 @@ export function useFormDirty(formRef: RefObject<HTMLFormElement | null>) {
   // setDirty com o mesmo valor não re-renderiza.
   useEffect(check);
 
+  // Marca no DOM pro AutoRefresh global (components/AutoRefresh.tsx) não
+  // atualizar a página no meio de uma edição não salva.
+  useEffect(() => {
+    if (formRef.current) formRef.current.dataset.dirty = dirty ? 'true' : 'false';
+  }, [formRef, dirty]);
+
   const markSaved = useCallback(() => {
     baseline.current = snapshot(formRef.current);
     setDirty(false);

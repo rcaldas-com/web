@@ -5,7 +5,6 @@ import { activeCards, buildCardViews } from '@/lib/finance/compute';
 import { addMonthsToYearMonth, getFinanceToday } from '@/lib/finance/date';
 import CardsClient from './CardsClient';
 import CardsGuest from './CardsGuest';
-import AutoRefresh from '../AutoRefresh';
 
 export default async function CardsPage() {
   const userId = await getSessionUserId();
@@ -28,7 +27,6 @@ export default async function CardsPage() {
 
   return (
     <>
-      <AutoRefresh />
       <CardsClient cardViews={cardViews} cards={activeCards(cards)} nextYearMonth={nextYearMonth} />
     </>
   );
