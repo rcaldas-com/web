@@ -88,6 +88,17 @@ ferramenta de edição que faz write-temp+rename (em vez de escrever in-
 place) deixa o container preso no inode antigo até um
 `docker compose up -d --force-recreate`.
 
+**3. `@napi-rs/canvas` precisa ser copiado à mão pro `standalone`.** O
+`pdfjs-dist` 5 (versão que o `pdf-to-img` 6 puxa) carrega o
+`@napi-rs/canvas` por `require` opcional em runtime, pra ter `DOMMatrix`,
+`ImageData` e `Path2D` no Node. O tracing do standalone não segue esse
+`require`, então o pacote ficava fora da imagem e **todo PDF falhava** com
+`DOMMatrix is not defined` (imagem solta seguia funcionando). No log só
+aparecia como aviso no boot — `Cannot load "@napi-rs/canvas"`, `Cannot
+polyfill DOMMatrix` — e foi tratado como ruído por meses. Descoberto em
+01/12/2026; o `Dockerfile` agora copia `node_modules/@napi-rs`. Se esses
+avisos voltarem no boot, o PDF quebrou de novo.
+
 ## O DigitaR roda em `up.rcaldas.com`, não em `web.rcaldas.com`
 
 Duas camadas de timeout, e a de fora é a que manda.
