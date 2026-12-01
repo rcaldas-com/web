@@ -45,7 +45,9 @@ export type ImageEntry = {
 };
 
 type ImageCheckDoc = { host: string; checkedAt: Date; images: ImageEntry[] };
-type BaseDigestDoc = { ref: string; remote: string; checkedAt: Date; host: string };
+// same: digests usados por builds que diferem de 'remote' so' no indice --
+// mesmo conteudo na plataforma do worker. Nao contam como base nova.
+type BaseDigestDoc = { ref: string; remote: string; same?: string[]; checkedAt: Date; host: string };
 
 export type StaleApp = {
   service: string;
@@ -114,7 +116,9 @@ export async function baseRefs(): Promise<string[]> {
   const refs = new Set<string>();
   for (const svc of (await listServices()).filter((s) => s.source?.kind === 'build')) {
     const b = await productionBuild(db, svc);
-    Object.keys(b?.bases ?? {}).forEach((r) => refs.add(r));
+    // Vai junto o digest que o build usou: com indice diferente do remoto,
+    // o worker confere se o conteudo mudou mesmo (ver BaseDigestDoc.same).
+    Object.entries(b?.bases ?? {}).forEach(([r, used]) => refs.add(sha(used) ? `${r}@${sha(used)}` : r));
   }
   return [...refs].sort();
 }
@@ -138,7 +142,7 @@ export async function listStaleApps(): Promise<StaleApp[]> {
     const stale = Object.entries(bases)
       .filter(([ref, used]) => {
         const r = remotos.get(ref);
-        return r && sha(r.remote) !== sha(used) && (!fim || r.checkedAt > fim);
+        return r && sha(r.remote) !== sha(used) && !(r.same ?? []).includes(sha(used)) && (!fim || r.checkedAt > fim);
       })
       .map(([ref, used]) => ({ ref, used: sha(used), remote: sha(remotos.get(ref)?.remote) }));
     out.push({ service: svc.name, tag: b?.tag, hasBases: Object.keys(bases).length > 0, stale });
@@ -150,7 +154,7 @@ export async function listStaleApps(): Promise<StaleApp[]> {
 
 export async function ingestImageCheck(
   hostName: string,
-  data: { images?: ImageEntry[]; bases?: { ref: string; remote: string }[] }
+  data: { images?: ImageEntry[]; bases?: { ref: string; remote: string; same?: string[] }[] }
 ): Promise<void> {
   const host = normalizeHostName(hostName);
   if (!host || !Array.isArray(data.images)) return;
@@ -164,7 +168,11 @@ export async function ingestImageCheck(
     if (!b.ref || !b.remote) continue; // registry nao respondeu: mantem o ultimo conhecido
     await db
       .collection<BaseDigestDoc>('monitor_base_digests')
-      .updateOne({ ref: b.ref }, { $set: { ref: b.ref, remote: b.remote, checkedAt: now, host } }, { upsert: true });
+      .updateOne(
+        { ref: b.ref },
+        { $set: { ref: b.ref, remote: b.remote, same: Array.isArray(b.same) ? b.same.map(sha) : [], checkedAt: now, host } },
+        { upsert: true }
+      );
   }
   await refreshImageIncidents(db, host);
 }
@@ -261,7 +269,14 @@ export async function noteBuildBases(hostName: string, bases: Record<string, str
     if (!ref || !digest) continue;
     await db
       .collection<BaseDigestDoc>('monitor_base_digests')
-      .updateOne({ ref }, { $set: { ref, remote: digest, checkedAt: now, host: hostName } }, { upsert: true });
+      .updateOne(
+        { ref },
+        // 'same' so' vale pro remote em que foi calculado: zera se o build
+        // trouxe outro, mantem se e' o mesmo (senao um rebuild de um app
+        // acusaria base nova nos irmaos ate a proxima verificacao).
+        [{ $set: { ref, same: { $cond: [{ $eq: ['$remote', digest] }, { $ifNull: ['$same', []] }, []] }, remote: digest, checkedAt: now, host: hostName } }],
+        { upsert: true }
+      );
   }
   await refreshBaseIncident(db);
 }

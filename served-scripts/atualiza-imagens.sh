@@ -9,7 +9,7 @@
 #   atualiza-imagens --aplicar          recria o que mudou, confirmando por projeto
 #   atualiza-imagens --aplicar --sim    idem, sem perguntar
 #   atualiza-imagens --projeto mailu    so' esse projeto (pode repetir a opcao)
-#   atualiza-imagens --json [--bases ref1,ref2]
+#   atualiza-imagens --json [--bases ref1,ref2@digest-usado,...]
 #                                       verifica SEM baixar nada (compara o digest
 #                                       remoto) e imprime JSON -- e' o que o
 #                                       agente usa na verificacao periodica
@@ -132,16 +132,34 @@ plataforma() {
   printf 'linux/%s' "$a"
 }
 
-# Camadas (diff_ids) que a tag remota tem PARA ESTA PLATAFORMA, sem baixar
-# a imagem -- so' o config. O digest do indice muda quando o registry
-# republica qualquer variante: as imagens oficiais (mongo, redis, nginx)
-# trazem windows/amd64 no mesmo indice e ele e' refeito a cada poucos dias
-# sem tocar no linux/amd64. Comparar so' o indice dava "versao nova" que o
-# aplicar nao mudava -- 9 alertas no tp em 5 semanas, 11/2026. Imagem de
-# plataforma unica vem sem a chave da plataforma.
+# Digest do manifesto DESTA PLATAFORMA dentro do indice da ref. O digest do
+# indice muda quando o registry republica qualquer variante: as imagens
+# oficiais (mongo, redis, nginx) trazem windows/amd64 no mesmo indice e ele
+# e' refeito a cada poucos dias sem tocar no linux/amd64. Comparar so' o
+# indice dava "versao nova" que o aplicar nao mudava -- 9 alertas no tp em
+# 5 semanas, 11/2026. Imagem de plataforma unica: o proprio digest.
+#
+# Uma consulta so' (o indice). Nao use `--format '{{json .Image}}'` na
+# ref da tag: ele busca o manifesto de TODAS as plataformas, cada um conta
+# no limite do Docker Hub -- foi 429 no bag no primeiro teste.
+digest_plataforma() {
+  local p; p=$(plataforma)
+  timeout 30 docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
+    | jq -r --arg os "${p%%/*}" --arg arch "$(cut -d/ -f2 <<< "$p")" --arg var "$(cut -s -d/ -f3 <<< "$p")" '
+        if .manifests then
+          [.manifests[] | select(.platform.os == $os and .platform.architecture == $arch
+                                 and ($var == "" or .platform.variant == $var)) | .digest][0] // empty
+        else .digest // empty end' 2>/dev/null
+}
+
+# Camadas (diff_ids) da tag remota PARA ESTA PLATAFORMA, comparaveis com as
+# da imagem local. Duas consultas ao manifesto (indice + o da plataforma);
+# o config vem como blob, que nao conta no limite.
 camadas_remotas() {
-  timeout 30 docker buildx imagetools inspect "$1" --format '{{json .Image}}' 2>/dev/null \
-    | jq -c --arg p "$(plataforma)" 'if has("rootfs") then .rootfs.diff_ids else (.[$p].rootfs.diff_ids // empty) end' 2>/dev/null
+  local d; d=$(digest_plataforma "$1")
+  [[ -z "$d" ]] && return
+  timeout 30 docker buildx imagetools inspect "${1%@*}@$d" --format '{{json .Image}}' 2>/dev/null \
+    | jq -c '.rootfs.diff_ids // empty' 2>/dev/null
 }
 
 camadas_locais() {
@@ -194,9 +212,26 @@ if [[ $JSON == 1 ]]; then
         done
   done < <(docker compose ls --all --format json 2>/dev/null | jq -r '.[] | [.Name, .ConfigFiles] | @tsv') > "$linhas"
 
+  # Entrada: "ref" ou "ref@digest-usado-no-build". Pra cada ref: o digest
+  # remoto e, dos usados que diferem dele, os que tem o MESMO conteudo na
+  # plataforma deste host (indice republicado so' por outra variante --
+  # ver camadas_remotas). O servidor nao acusa rebuild pra esses.
   bases=$(mktemp)
-  for ref in ${BASES//,/ }; do
-    printf '%s\t%s\n' "$ref" "$(digest_remoto "$ref")" >> "$bases"
+  declare -A USADOS=()
+  for item in ${BASES//,/ }; do
+    ref="${item%%@*}"; usado=""; [[ "$item" == *@* ]] && usado="${item#*@}"
+    USADOS[$ref]="${USADOS[$ref]:-} $usado"
+  done
+  for ref in "${!USADOS[@]}"; do
+    remoto=$(digest_remoto "$ref"); iguais=""; pr=""
+    for usado in ${USADOS[$ref]}; do
+      [[ -z "$remoto" || "$usado" == "$remoto" ]] && continue
+      # Manifesto da plataforma igual = mesmo conteudo, sem precisar do config.
+      [[ -z "$pr" ]] && pr=$(digest_plataforma "$ref")
+      [[ -z "$pr" ]] && break
+      [[ "$(digest_plataforma "$ref@$usado")" == "$pr" ]] && iguais+="$usado "
+    done
+    printf '%s\t%s\t%s\n' "$ref" "$remoto" "${iguais% }" >> "$bases"
   done
 
   # Montado por jq a partir de TSV, nunca concatenando JSON no shell.
@@ -206,7 +241,7 @@ if [[ $JSON == 1 ]]; then
     {host: $host,
      images: [linhas($img)[] | {project: .[0], service: .[1], image: .[2], fixed: (.[3] == "true"),
                                  local: .[4], remote: .[5], status: .[6]}],
-     bases: [linhas($bas)[] | {ref: .[0], remote: .[1]}]}'
+     bases: [linhas($bas)[] | {ref: .[0], remote: .[1], same: ((.[2] // "") | split(" ") | map(select(length > 0)))}]}'
   rm -f "$linhas" "$bases"
   exit 0
 fi
