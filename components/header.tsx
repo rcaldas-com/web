@@ -56,10 +56,9 @@ export default function Header({ userName, canAccessWallet = false, canAccessAdm
     const more = moreLinks;
     const isActive = (href: string) =>
         href === '/' ? pathname === '/' : pathname.startsWith(href);
-    const currentLabel =
-        links.find(link => isActive(link.href))?.label ||
-        more.find(link => isActive(link.href))?.label ||
-        'Menu';
+    const currentLink =
+        links.find(link => isActive(link.href)) ||
+        more.find(link => isActive(link.href));
 
     useEffect(() => {
         const rootTheme = document.documentElement.dataset.userTheme;
@@ -188,7 +187,23 @@ export default function Header({ userName, canAccessWallet = false, canAccessAdm
             </div>
 
             <div className="flex min-w-0 flex-1 items-center justify-end gap-2 md:hidden">
-                <span className="min-w-0 truncate text-sm font-medium text-zinc-700 dark:text-zinc-100">{currentLabel}</span>
+                {/* Nome da seção atual vira link pra página inicial dela: com o
+                    menu recolhido, era o único jeito de voltar ao painel do
+                    Finance a partir de Configurar/Cartões sem abrir o menu.
+                    Sublinhado e azul pra parecer link, não título. */}
+                {currentLink ? (
+                    currentLink.requires === 'wallet' ? (
+                        <a href={currentLink.href} className="min-w-0 truncate text-sm font-medium text-blue-600 underline decoration-blue-300 underline-offset-4 hover:decoration-blue-600 dark:text-blue-400 dark:decoration-blue-700 dark:hover:decoration-blue-400">
+                            {currentLink.label}
+                        </a>
+                    ) : (
+                        <Link href={currentLink.href} className="min-w-0 truncate text-sm font-medium text-blue-600 underline decoration-blue-300 underline-offset-4 hover:decoration-blue-600 dark:text-blue-400 dark:decoration-blue-700 dark:hover:decoration-blue-400">
+                            {currentLink.label}
+                        </Link>
+                    )
+                ) : (
+                    <span className="min-w-0 truncate text-sm font-medium text-zinc-700 dark:text-zinc-100">Menu</span>
+                )}
                 <ThemeButton compact />
                 <button
                     type="button"
