@@ -283,7 +283,14 @@ if [[ "$INTERVALO" == "dia" ]] && command -v restic >/dev/null 2>&1; then
       : # a sonda acima ja registrou o motivo e reportou o alarme
     elif [[ ${#fontes[@]} -eq 0 ]]; then
       log "restic: nada pra enviar ainda (nenhum host com hora.0)"
-    elif restic backup --tag diario "${fontes[@]}" >> "$LOG" 2>&1; then
+    # --ignore-ctime: o rsnapshot recria hora.0 com HARDLINK dos arquivos que nao
+    # mudaram -- mesmo inode, mesmo mtime, mesmo tamanho, mas o ctime muda (o
+    # contador de links muda a cada rotacao). Com o ctime na comparacao, o restic
+    # achava que TUDO tinha mudado e relia os ~416 GiB toda noite (~47 min) so'
+    # pra descobrir que so' ~150 MiB eram novos. Seguro: arquivo alterado pelo
+    # rsync nasce com inode novo (o rsnapshot nunca usa --inplace, que corromperia
+    # os snapshots com hardlink), e inode continua na comparacao.
+    elif restic backup --ignore-ctime --tag diario "${fontes[@]}" >> "$LOG" 2>&1; then
       log "restic: enviado pro S3"
       add_resultado "offsite" "ok" "copia offsite enviada" "$filtro_offsite"
 
