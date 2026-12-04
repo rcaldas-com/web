@@ -91,9 +91,12 @@ That repo/service is retired (not deleted — candidate for archival).
   `authorized_keys` already implicitly has — anyone who can fetch `/init`
   already receives SSH keys).
 
-**Secrets** (names/purpose only — actual values live only in
-`/var/rcaldas/rcaldas/.env` on `us`, never commit them): `CF_TOKEN` / `CF_ZONE_ID`
-(Cloudflare, for centralized DDNS), `MAILU_API_TOKEN` / `MAILU_API_URL` /
+**Secrets** (names/purpose only — actual values live only on `us`, never
+commit them). Since 04/12/2026 a secret only `web` uses goes in
+`/var/rcaldas/rcaldas/.env.web` (extra `env_file` of `web` only), not in the
+shared `.env` that every app container reads — see `env-example`. In
+`.env.web`: `CF_TOKEN` / `CF_ZONE_ID` (Cloudflare, for centralized DDNS).
+Still in the shared `.env` until each is rotated: `MAILU_API_TOKEN` / `MAILU_API_URL` /
 `MAILU_FORWARD_TO`, `PROVISION_TOKEN` (shared secret gating
 `/api/mailu-account`).
 
