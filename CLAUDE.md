@@ -95,7 +95,8 @@ That repo/service is retired (not deleted — candidate for archival).
 commit them). Since 04/12/2026 a secret only `web` uses goes in
 `/var/rcaldas/rcaldas/.env.web` (extra `env_file` of `web` only), not in the
 shared `.env` that every app container reads — see `env-example`. In
-`.env.web`: `CF_TOKEN` / `CF_ZONE_ID` (Cloudflare, for centralized DDNS).
+`.env.web`: `CF_TOKEN` / `CF_ZONE_ID` (Cloudflare, for centralized DDNS),
+`GITHUB_TOKEN` (promotion/reconcile, `lib/promote.ts`).
 Still in the shared `.env` until each is rotated: `MAILU_API_TOKEN` / `MAILU_API_URL` /
 `MAILU_FORWARD_TO`, `PROVISION_TOKEN` (shared secret gating
 `/api/mailu-account`).

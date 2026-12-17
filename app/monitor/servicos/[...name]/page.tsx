@@ -289,7 +289,7 @@ export default async function ServicoPage({ params }: { params: Promise<{ name: 
 
             {!promoverDisponivel && (
               <p className="mb-3 rounded bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                Promoção indisponível: falta <code>GITHUB_TOKEN</code> no <code>.env</code> do servidor. Build funciona
+                Promoção indisponível: falta <code>GITHUB_TOKEN</code> no <code>.env.web</code> do servidor. Build funciona
                 normalmente — o que não dá é escrever a tag no repo. O token precisa de escrita em{' '}
                 <code>{repoDaStack ?? 'rcaldas-com/dev'}</code>
                 {repoDaStack && repoDaStack !== 'rcaldas-com/dev' && (

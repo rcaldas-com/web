@@ -241,11 +241,11 @@ limites e comentários escritos à mão. A linha `image:` é alvo estável e
 o que a automação de imagem do Flux faz — este é o caminho **mais**
 portável, não menos.
 
-Credencial: `GITHUB_TOKEN` no `.env` do `us` (onde já moram `CF_TOKEN`,
-`PROVISION_TOKEN`, `MAILU_API_TOKEN`). ⚠️ O token em uso hoje tem
-permissão de **admin** no repo — bem mais amplo do que a promoção precisa,
-que é só `Contents: Read and write` em `rcaldas-com/dev`. Vale estreitar:
-se esse `.env` vazar, a diferença importa.
+Credencial: `GITHUB_TOKEN` no **`.env.web`** do `us` (desde 17/12/2026 —
+antes ficava no `.env` comum, que todo app lê). Token fine-grained só em
+`rcaldas-com/dev` e `rcaldas-com/bndes_dev`, com `Contents: Read and write`
+e `Metadata: Read` — é tudo que a promoção e a leitura do compose pela
+reconciliação usam.
 
 `autoPromote` nasce desmarcado em todos. Primeiro candidato: `site`.
 

@@ -59,7 +59,7 @@ async function gh(path: string, init?: RequestInit) {
  */
 export async function promoteImage(imageBase: string, novaTag: string): Promise<PromoteResult> {
   if (!promoteConfigurado()) {
-    return { ok: false, erro: 'GITHUB_TOKEN nao configurado no .env do servidor' };
+    return { ok: false, erro: 'GITHUB_TOKEN nao configurado no .env.web do servidor' };
   }
 
   // A stack sai do proprio imageBase (registry.rcaldas.com/<stack>/<app>)
