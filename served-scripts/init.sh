@@ -9,7 +9,6 @@
 USER="rcaldas"
 NAME_USER="Robson Caldas"
 HOME_USER="/var/$USER"
-MAIL_USER="rclgsm@gmail.com"
 DOMAIN="rcaldas.com"
 
 SSH_PORT="8422"
@@ -18,7 +17,10 @@ BIN_DIR="/usr/local/bin"
 SYNC_BIN="$HOME_USER/live/bin"
 SYNC_HOME="$HOME_USER/live/home"
 
-MAIL_ADMIN="rclgsm@gmail.com"
+# Destinatario do email local (unattended-upgrades). Desde 24/08/2026 o host
+# nao faz relay: o sendmail e' um shim que joga a mensagem no journal (ver
+# set_local_mail), entao o endereco so' precisa ser valido -- root basta.
+MAIL_ADMIN="root"
 
 WALLPAPER="https://rcaldas.com/wallpapers/00.jpg"
 

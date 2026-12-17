@@ -2,7 +2,7 @@
 
 import { ObjectId } from 'mongodb';
 import { revalidatePath } from 'next/cache';
-import { requireAdmin, MASTER_ADMIN_EMAIL } from '@/lib/auth';
+import { requireAdmin, isMasterAdmin } from '@/lib/auth';
 import clientPromise from '@/lib/mongodb';
 import { previewSweep, sweepAndCloseUserWallets, deleteUserWalletDocs, type SweepPreview } from '@/lib/wallet-sweep';
 
@@ -36,7 +36,7 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
     if (!userDoc) {
       return { success: false, message: 'Usuário não encontrado.' };
     }
-    if (userDoc.email?.toLowerCase() === MASTER_ADMIN_EMAIL) {
+    if (isMasterAdmin(userDoc.email)) {
       return { success: false, message: 'Não é possível excluir o administrador master.' };
     }
 

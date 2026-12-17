@@ -103,7 +103,7 @@ export default function UsersManager({
                   <UserRow
                     key={user._id}
                     user={user}
-                    isMaster={user.email.toLowerCase() === masterEmail}
+                    isMaster={Boolean(masterEmail) && user.email.toLowerCase() === masterEmail}
                   />
                 ))
               )}

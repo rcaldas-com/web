@@ -1,7 +1,12 @@
 'use server';
 
 import redis from '@/lib/redis';
-import { MASTER_ADMIN_EMAIL } from '@/lib/auth';
+
+// Para onde vao os avisos operacionais (incidentes do Monitor, aprovacao de
+// chave de tunel). Separado do MASTER_ADMIN_EMAIL de proposito: quem e' o
+// admin principal e para onde vai o alerta sao decisoes diferentes. Fica no
+// .env.web (so' o web manda alerta). Sem ele o aviso nao sai, e o log diz.
+const ALERT_EMAIL = (process.env.ALERT_EMAIL || '').trim();
 
 const APP_URL = process.env.AUTH_TRUST_HOST || 'http://localhost:8001';
 const APP_NAME = process.env.TITLE || 'RCaldas';
@@ -18,6 +23,14 @@ const BRAND = {
   appUrl: APP_URL, // vira {appUrl}/logo.png no template
   templatePrefix: '', // sem sobrescrita: usa os templates base
 };
+
+async function enqueueAlert(subject: string, template: string, variables: Record<string, string>) {
+  if (!ALERT_EMAIL) {
+    console.error(`ALERT_EMAIL nao configurado -- aviso nao enviado: ${subject}`);
+    return;
+  }
+  await enqueueEmail(ALERT_EMAIL, subject, template, variables);
+}
 
 async function enqueueEmail(to: string, subject: string, template: string, variables: Record<string, string>) {
   const payload = JSON.stringify({ to, subject, template, variables, brand: BRAND });
@@ -47,7 +60,7 @@ export async function sendPasswordResetEmail(email: string, token: string, name:
 export async function sendTunnelKeyApprovalEmail(host: string, publicKey: string, approveToken: string) {
   const approveUrl = `${APP_URL}/approve-tunnel-key?token=${approveToken}`;
 
-  await enqueueEmail(MASTER_ADMIN_EMAIL, `Aprovar túnel: ${host}`, 'tunnel-key-approval', {
+  await enqueueAlert(`Aprovar túnel: ${host}`, 'tunnel-key-approval', {
     host,
     publicKey,
     approveUrl,
@@ -85,7 +98,7 @@ export async function sendIncidentEmail(params: {
 
   const { urlLogDoHost } = await import('@/lib/loki');
 
-  await enqueueEmail(MASTER_ADMIN_EMAIL, `${params.host}: ${params.emailSubject || params.summary}`, 'incident', {
+  await enqueueAlert(`${params.host}: ${params.emailSubject || params.summary}`, 'incident', {
     host: params.host,
     severity: params.severity,
     summary: params.summary,

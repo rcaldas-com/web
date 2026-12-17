@@ -5,7 +5,9 @@ import { getUserById } from './data';
 import { signSessionToken, verifySessionToken } from './session';
 import { UserRole, UserSession } from './definitions';
 
-export const MASTER_ADMIN_EMAIL = 'rclgsm@gmail.com';
+import { isMasterAdmin } from './master-admin';
+
+export { MASTER_ADMIN_EMAIL, isMasterAdmin } from './master-admin';
 
 export class AuthError extends Error {
   constructor(message: string) {
@@ -89,7 +91,7 @@ export const getCurrentUser = cache(async (): Promise<UserSession | null> => {
 
 export function hasRole(user: UserSession | null | undefined, role: UserRole): boolean {
   if (!user) return false;
-  if (role === 'admin' && user.email.toLowerCase() === MASTER_ADMIN_EMAIL) return true;
+  if (role === 'admin' && isMasterAdmin(user.email)) return true;
   if (role === 'admin' && user.globalRole === 'admin') return true;
   return user.roles.includes(role);
 }

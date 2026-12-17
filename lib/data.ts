@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import clientPromise from './mongodb';
 import { sendVerificationEmail } from './email';
 import { AuthUser, UserRole, UserSession } from './definitions';
+import { isMasterAdmin } from './master-admin';
 
 const VALID_ROLES = new Set<UserRole>(['admin', 'wallet', 'digitar']);
 
@@ -14,7 +15,7 @@ function normalizeRoles(user: Record<string, unknown>): UserRole[] {
     ? user.roles.filter((role): role is UserRole => typeof role === 'string' && VALID_ROLES.has(role as UserRole))
     : [];
 
-  if ((globalRole === 'admin' || email.toLowerCase() === 'rclgsm@gmail.com') && !roles.includes('admin')) {
+  if ((globalRole === 'admin' || isMasterAdmin(email)) && !roles.includes('admin')) {
     roles.push('admin');
   }
 

@@ -3,7 +3,7 @@
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
-import { requireAdmin, MASTER_ADMIN_EMAIL } from '@/lib/auth';
+import { requireAdmin, isMasterAdmin } from '@/lib/auth';
 import clientPromise from '@/lib/mongodb';
 import { UserRole } from '@/lib/definitions';
 
@@ -25,7 +25,7 @@ function normalizeRoles(email: string, globalRole?: string | null, roles?: unkno
     ? roles.filter((role): role is UserRole => MODULE_ROLES.includes(role as UserRole))
     : [];
 
-  if ((email.toLowerCase() === MASTER_ADMIN_EMAIL || globalRole === 'admin') && !normalized.includes('admin')) {
+  if ((isMasterAdmin(email) || globalRole === 'admin') && !normalized.includes('admin')) {
     normalized.unshift('admin');
   }
 
@@ -80,7 +80,7 @@ export async function updateManagedUser(
   const email = String(user.email).toLowerCase();
   const requestedRoles = formData.getAll('roles').map(String);
   const roles = MODULE_ROLES.filter(role => requestedRoles.includes(role));
-  const isMaster = email === MASTER_ADMIN_EMAIL;
+  const isMaster = isMasterAdmin(email);
 
   const update = {
     $set: {
@@ -136,10 +136,10 @@ export async function updateUserEmail(
   }
 
   const currentEmail = String(user.email).toLowerCase();
-  if (currentEmail === MASTER_ADMIN_EMAIL) {
+  if (isMasterAdmin(currentEmail)) {
     return { success: false, message: 'Não é possível alterar o email do administrador master.' };
   }
-  if (newEmail === MASTER_ADMIN_EMAIL) {
+  if (isMasterAdmin(newEmail)) {
     return { success: false, message: 'Este email é reservado ao administrador master.' };
   }
   if (newEmail === currentEmail) {
