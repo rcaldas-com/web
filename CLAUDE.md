@@ -77,19 +77,13 @@ That repo/service is retired (not deleted — candidate for archival).
   asking, using previous values as defaults (host name, token, tunnel
   pref) — otherwise re-running on an already-registered host always sent
   an empty token and got rejected with 401.
-- Mailu account creation (`app/api/mailu-account/route.ts`): `/init`'s
-  `set_smtp()` used to just print a generated SMTP relay password for
-  manual copy-paste into Mailu. Now it POSTs here, and the server creates
-  a forward-only mailbox (no IMAP/POP, forwards to Gmail — matches every
-  other domain on this Mailu instance, which never does real mail
-  storage). The Mailu admin API is **only reachable over the internal
-  `mailu_default` Docker network** (its public hostname routes elsewhere
-  entirely via HAProxy) — `web`'s compose service had to join that
-  network, same as `emailer` already does. The Mailu admin token never
-  reaches the provisioned host; `/init` authenticates to this endpoint
-  with a shared `PROVISION_TOKEN` instead (same trust level
-  `authorized_keys` already implicitly has — anyone who can fetch `/init`
-  already receives SSH keys).
+- Mailu account creation (`app/api/mailu-account/route.ts`) **was removed on
+  24/08/2026** together with the host mail relay: hosts no longer send mail;
+  local mail goes to the journal via a sendmail shim, and alerts reach the
+  admin through the Monitor (incident → emailer → `MASTER_ADMIN_EMAIL` in
+  `lib/auth.ts`). The Mailu API itself was **disabled on 17/12/2026**
+  (`API=false` in `/mailu/mailu.env`) and its token deleted; Mailu's admin UI
+  is bound to `127.0.0.1:2580` on `us` and reached only via SSH tunnel.
 
 **Secrets** (names/purpose only — actual values live only on `us`, never
 commit them). Since 04/12/2026 a secret only `web` uses goes in
@@ -97,9 +91,8 @@ commit them). Since 04/12/2026 a secret only `web` uses goes in
 shared `.env` that every app container reads — see `env-example`. In
 `.env.web`: `CF_TOKEN` / `CF_ZONE_ID` (Cloudflare, for centralized DDNS),
 `GITHUB_TOKEN` (promotion/reconcile, `lib/promote.ts`).
-Still in the shared `.env` until each is rotated: `MAILU_API_TOKEN` / `MAILU_API_URL` /
-`MAILU_FORWARD_TO`, `PROVISION_TOKEN` (shared secret gating
-`/api/mailu-account`).
+Still in the shared `.env` until each is rotated: `PROVISION_TOKEN` (shared
+secret for `register-tunnel-key` and `init-auto`).
 
 **Hostnames — qual serve o quê (revisado em 22/08/2026):**
 
