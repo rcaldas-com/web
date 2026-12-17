@@ -677,7 +677,11 @@ if printf '%s' "$response" | grep -q '"hasJobs":true'; then
             # e' deriva de deploy. Sem isso, qualquer script temporario no host
             # apareceria como alarme -- e alarme que acende por qualquer coisa
             # e' alarme que se aprende a ignorar.
-            inv_dirty=$(cd "$inv_dir" && $inv_git status --porcelain --untracked-files=no 2>/dev/null | awk '{print $NF}' | jq -Rsc 'split("\n") | map(select(. != ""))' 2>/dev/null || echo "[]")
+            # --ignore-submodules=all pelo mesmo motivo: o deploy faz merge do
+            # repo raiz e nunca 'submodule update' (producao roda imagem, nao
+            # o fonte), entao TODA promocao deixava car/web/wallet... como
+            # " M" -- ponteiro de submodulo, ruido permanente no banner.
+            inv_dirty=$(cd "$inv_dir" && $inv_git status --porcelain --untracked-files=no --ignore-submodules=all 2>/dev/null | awk '{print $NF}' | jq -Rsc 'split("\n") | map(select(. != ""))' 2>/dev/null || echo "[]")
             inv_dirty="${inv_dirty:-[]}"
             inv_ahead=$(cd "$inv_dir" && $inv_git rev-list --count '@{u}'..HEAD 2>/dev/null || echo 0)
             inv_behind=$(cd "$inv_dir" && $inv_git rev-list --count HEAD..'@{u}' 2>/dev/null || echo 0)
@@ -736,16 +740,36 @@ if printf '%s' "$response" | grep -q '"hasJobs":true'; then
             d_remoto=$($d_run git -C "$d_dir" rev-parse origin/main 2>/dev/null || echo "")
             if [[ -z "$d_local" || -z "$d_remoto" ]]; then
               d_msgs="$d_msgs; [$d_stack] nao consegui resolver os shas"
+            # Git em dia NAO quer dizer containers em dia. Ate a 2.21 este
+            # ramo so' reportava "ja em dia" e saia -- e ai uma falha entre o
+            # merge e o up -d virava deriva PERMANENTE: em 17/12 o merge da
+            # bndes passou, o pull morreu no rate limit do Docker Hub (redis),
+            # o up -d nunca rodou, e todo job seguinte via git em dia e
+            # pulava. O bolo ficou na imagem velha ate alguem entrar por ssh.
+            #
+            # Entao aqui tambem converge: up -d sem pull explicito. O default
+            # do compose (pull_policy missing) baixa so' o que nao existe
+            # local -- a tag da pipeline que faltou --, sem gastar cota do
+            # Hub re-checando imagem publica a cada job. Sem nada a mudar, o
+            # up -d e' no-op.
             elif [[ "$d_local" == "$d_remoto" ]]; then
-              d_ok=$((d_ok + 1))
-              d_msgs="$d_msgs; [$d_stack] ja em dia (${d_local:0:7})"
+              if $d_run sh -c "cd $d_dir && docker compose -f $d_file up -d" >> "$LOG" 2>&1; then
+                d_ok=$((d_ok + 1))
+                d_msgs="$d_msgs; [$d_stack] ja em dia (${d_local:0:7}), up -d convergido"
+              else
+                d_msgs="$d_msgs; [$d_stack] ja em dia (${d_local:0:7}) mas up -d falhou: $(tail -3 "$LOG" | tr '\n' ' ' | tail -c 300)"
+              fi
             # --ff-only e' a trava principal: NUNCA reset --hard. O .env nao
             # esta no git e ha ajuste manual legitimo no host -- um deploy que
             # descarta isso e' pior que um deploy que nao acontece. Se nao for
             # fast-forward, para e reporta pra alguem olhar.
             elif ! $d_run git -C "$d_dir" merge --ff-only -q origin/main 2>>"$LOG"; then
               d_msgs="$d_msgs; [$d_stack] nao e' fast-forward -- alguem mexeu no host, reconciliacao abortada"
-            elif ! $d_run sh -c "cd $d_dir && docker compose -f $d_file pull -q" >> "$LOG" 2>&1; then
+            # --ignore-pull-failures: uma imagem publica barrada pelo rate
+            # limit do Hub nao pode impedir o deploy da imagem NOSSA que
+            # acabou de ser promovida. Se o que falhou nao existe local, o
+            # up -d abaixo e' que falha -- e reporta.
+            elif ! $d_run sh -c "cd $d_dir && docker compose -f $d_file pull -q --ignore-pull-failures" >> "$LOG" 2>&1; then
               d_msgs="$d_msgs; [$d_stack] pull das imagens falhou"
             # up -d GLOBAL, nao por servico: o compose respeita depends_on
             # assim (wallet depende de ccxt e redis). Subir servico isolado

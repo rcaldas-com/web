@@ -71,8 +71,11 @@ export default async function ServicosPage() {
                 </li>
               ))}
               {reposSujos.map((r) => (
-                <li key={r.host}>
-                  <strong>{r.host}</strong>:
+                <li key={`${r.host}/${r.stack}`}>
+                  <strong>
+                    {r.host}/{r.stack}
+                  </strong>
+                  :
                   {r.dirtyFiles.length > 0 && ` alterações não commitadas (${r.dirtyFiles.join(', ')})`}
                   {r.ahead > 0 && ` ${r.ahead} commit(s) à frente do remoto`}
                   {r.behind > 0 && ` ${r.behind} commit(s) atrás do remoto`}

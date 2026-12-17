@@ -19,7 +19,7 @@ import redis from './redis';
 // AGENT_BIN mudar -- nao mudar isso foi o motivo do host-info ter ficado
 // invisivel: o codigo novo foi adicionado sem bump, entao nenhum host
 // existente jamais teria motivo pra se atualizar sozinho.
-export const AGENT_VERSION = '2.21.0';
+export const AGENT_VERSION = '2.22.0';
 
 // Ritmo da frota. O agente le nextIntervalSec do heartbeat e reescreve o
 // proprio timer quando muda, entao trocar estes numeros (ou marcar um host
@@ -1261,6 +1261,13 @@ export async function registerHeartbeat(payload: HeartbeatPayload, headers: Head
         // escolha explicita por servico.
         if (fechado?.ok && fechado.tag) await maybeAutoPromote(fechado.service, fechado.tag);
 
+        // Build passou: fecha o incidente de build falho do servico, se
+        // houver. A falha so' importava enquanto era o estado atual -- um
+        // build posterior verde e' a prova de que foi resolvida, e deixar
+        // aberto ensina a ignorar a caixa de incidentes. Mesma chave do
+        // upsert abaixo (por servico, nao por build).
+        if (fechado?.ok) await resolveIncident(db, `build:${fechado.service}`);
+
         // Build falhou: vira incidente.
         //
         // Ate aqui a falha era SILENCIOSA -- ficava gravada em
@@ -1287,6 +1294,7 @@ export async function registerHeartbeat(payload: HeartbeatPayload, headers: Head
             summary: `build de ${fechado.service} falhou em ${host}`,
             detail: result.message?.slice(0, 500),
             emailSubject: `build de ${fechado.service} falhou`,
+            resolvedNote: `Um build posterior de ${fechado.service} passou.`,
             // Log do AGENTE (onde o build roda), nao do web -- e' la que
             // esta a saida do docker build.
             //

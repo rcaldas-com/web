@@ -6,6 +6,7 @@
 // o agente do host de deploy, amanha um controlador de cluster lendo o
 // mesmo repo. Troca-se o executor, nao a UI nem o modelo. Ver CICD.md.
 
+import clientPromise from './mongodb';
 import { getRepoStates, getService, listServices, recordPromotion, stackOf } from './services';
 import { enqueueDeployJobs, listDeployTargets } from './monitor';
 import { getStack, imageBaseFor, serviceIdentity, splitIdentity, stackFromImage, STACKS } from './stacks';
@@ -270,9 +271,29 @@ async function checarDerivaDaStack(stack: (typeof STACKS)[number]): Promise<stri
     const esperada = noGit.get(splitIdentity(s.name).service);
     return Boolean(esperada) && esperada !== declarada;
   });
-  if (!divergentes.length) return null;
+  if (!divergentes.length) {
+    // Terceiro caso: git e compose do host batem, mas o CONTAINER roda
+    // outra imagem -- o merge entrou e o up -d nao (pull que morreu no rate
+    // limit do Docker Hub, 17/12, bolo). As duas checagens acima nao veem
+    // isso: o host ja esta no commit e declara a tag certa. So' o banner
+    // "falta um up -d" via, e ninguem pedia o deploy.
+    //
+    // Com trava de tempo, ao contrario das outras: se o up -d falha de
+    // verdade (imagem que nao existe no registry), a deriva continua e
+    // isto pediria deploy a cada janela de 150s pra sempre. Uma tentativa
+    // a cada 15min basta pra convergir sozinho sem martelar o host.
+    const rodandoOutra = servicos.filter((s) => s.drift);
+    if (!rodandoOutra.length) return null;
+    const client = await clientPromise;
+    const recente = await client
+      .db()
+      .collection('monitor_agent_jobs')
+      .findOne({ type: 'deploy', createdAt: { $gte: new Date(Date.now() - 15 * 60 * 1000) } });
+    if (recente) return null;
+    return `[${stack.name}] container fora do compose: ${rodandoOutra.map((s) => `${s.name} roda ${s.observed?.runningImage?.split(':').pop()}, declara ${s.observed?.declaredImage?.split(':').pop()}`).join(', ')}`;
+  }
 
-  return `[${stack.name}] deriva do compose: ${divergentes.map((s) => `${s.name} ${s.observed?.declaredImage?.split(':').pop()}->${noGit.get(splitIdentity(s.name).service)}`).join(', ')}`;
+  return `[${stack.name}] deriva do compose:${divergentes.map((s) => `${s.name} ${s.observed?.declaredImage?.split(':').pop()}->${noGit.get(splitIdentity(s.name).service)}`).join(', ')}`;
 }
 
 export async function reconcileComposeDrift(): Promise<void> {
