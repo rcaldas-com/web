@@ -56,9 +56,35 @@ else
   echo "  senha do restic ja existe (preservada)"
 fi
 
+# Credencial do S3 de backup: fica SO aqui, como a senha do restic. Ate
+# 17/12/2026 ela vinha embutida neste script -- e este script e' servido
+# por GET publico, sem login (e o repo do web e' publico, entao a rota e'
+# achavel lendo o codigo). Qualquer um que fizesse o curl levava a chave
+# capaz de APAGAR a copia offsite. Agora: rodada de novo, preserva a que
+# ja esta no runner; primeira vez, pergunta no terminal.
+s3_key=""; s3_secret=""
+if [[ -f "$CONF_DIR/s3.env" ]]; then
+  s3_key=$(sed -n 's/^AWS_ACCESS_KEY_ID=//p' "$CONF_DIR/s3.env")
+  s3_secret=$(sed -n 's/^AWS_SECRET_ACCESS_KEY=//p' "$CONF_DIR/s3.env")
+fi
+if [[ -z "$s3_key" || -z "$s3_secret" ]]; then
+  # < /dev/tty, nunca stdin: rodando por curl | bash, o stdin E' o script
+  # (ver CLAUDE.md do web).
+  if [[ -r /dev/tty ]]; then
+    read -rp "  S3 de backup -- access key: " s3_key < /dev/tty
+    read -rsp "  S3 de backup -- secret: " s3_secret < /dev/tty; echo
+  fi
+  if [[ -z "$s3_key" || -z "$s3_secret" ]]; then
+    echo "  ERRO: sem credencial do S3 (nem em $CONF_DIR/s3.env, nem digitada)"
+    exit 1
+  fi
+else
+  echo "  credencial do S3 ja existe (preservada)"
+fi
+
 cat > "$CONF_DIR/s3.env" <<EOF
-AWS_ACCESS_KEY_ID=@@S3_KEY@@
-AWS_SECRET_ACCESS_KEY=@@S3_SECRET@@
+AWS_ACCESS_KEY_ID=$s3_key
+AWS_SECRET_ACCESS_KEY=$s3_secret
 RESTIC_REPOSITORY=s3:@@S3_HOST@@/@@S3_BUCKET@@
 # Sem isso, o CreateBucket do primeiro 'restic init' falha na Wasabi com
 # "NoSuchEntity" mesmo com a chave certa -- o endpoint generico aceita
