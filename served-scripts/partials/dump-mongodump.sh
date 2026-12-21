@@ -76,11 +76,39 @@ dump_base() {
   # CMD do entrypoint padrao, nao). --entrypoint pula o docker-entrypoint.sh
   # inteiro e chama o binario direto, como o processo root que o docker run
   # realmente criou.
-  if ! docker run --rm --network host --entrypoint mongodump -v "$PWD:/dump" mongo:7 \
-    --uri="$uri" --out=/dump --quiet; then
-    echo "dump-mongo: $rotulo: mongodump falhou" >&2
-    return 1
-  fi
+  #
+  # Saida do mongodump num arquivo FORA do cwd (o cwd e' versionado pelo
+  # rsnapshot) e so' o fim dela vai pro log quando falha. Era --quiet ate'
+  # 21/12/2026, e o --quiet engole ate' a linha "Failed: ..." do proprio
+  # erro: a falha daquele dia ficou registrada so' como "mongodump falhou".
+  #
+  # Ate' 3 tentativas, com 60s e 180s de espera. A falha de 21/12/2026 foi
+  # um soluco de rede bag->us de ~15s (o heartbeat do agente no mesmo
+  # minuto levou 13s em vez de 0,5s; o mongod logou reconexoes em serie e
+  # "client disconnected"), e custou o dump do dia inteiro -- o dump leva
+  # ~11min e nao retoma de onde parou. Repetir na mesma pasta e' seguro: o
+  # mongodump reescreve cada colecao e o prelude.json por inteiro.
+  local saida tentativa espera
+  saida=$(mktemp /tmp/dump-mongo.XXXXXX)
+  for tentativa in 1 2 3; do
+    if docker run --rm --network host --entrypoint mongodump -v "$PWD:/dump" mongo:7 \
+      --uri="$uri" --out=/dump > "$saida" 2>&1; then
+      [[ "$tentativa" -gt 1 ]] && echo "dump-mongo: $rotulo: ok na tentativa $tentativa" >&2
+      rm -f "$saida"
+      return 0
+    fi
+    # A URI tem a senha; o mongodump nao costuma ecoa-la, mas o filtro
+    # garante que nem um erro de parse dela vaze pro log.
+    echo "dump-mongo: $rotulo: mongodump falhou (tentativa $tentativa/3):" >&2
+    tail -5 "$saida" | sed -E 's#(mongodb(\+srv)?://)[^@/]*@#\1***@#g' | sed 's/^/  /' >&2
+    if [[ "$tentativa" -lt 3 ]]; then
+      espera=$((tentativa == 1 ? 60 : 180))
+      echo "dump-mongo: $rotulo: nova tentativa em ${espera}s" >&2
+      sleep "$espera"
+    fi
+  done
+  rm -f "$saida"
+  return 1
 }
 
 if ssh -F /etc/rsnapshot/ssh_config us-bkp "grep -q '^MONGO_BACKUP_URI=' /var/rcaldas/mongodb/.env" 2>/dev/null; then
