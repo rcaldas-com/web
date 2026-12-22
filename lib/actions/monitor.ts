@@ -7,6 +7,7 @@ import {
   setTunnelEnabled,
   openTunnel,
   setTunnelPort,
+  IPERF_BENCH_PORT,
   createHost,
   deleteHost,
   setMonitoringConfig,
@@ -61,6 +62,7 @@ export async function setTunnelPortAction(formData: FormData) {
   const host = String(formData.get('host') || '');
   const port = Number(formData.get('port'));
   if (!host || !Number.isInteger(port) || port <= 1024 || port > 65535) return;
+  if (port === IPERF_BENCH_PORT) return; // reservada pro iperf3 do us
   await setTunnelPort(host, port);
   revalidatePath('/monitor');
   revalidatePath(`/monitor/${host}`);

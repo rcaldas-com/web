@@ -401,7 +401,10 @@ if [[ -n "$DHCP_LEASES_FILE" && -f "$DHCP_LEASES_FILE" ]]; then
 fi
 if [[ -n "$newdev_results" ]]; then
   if [[ -s "$PENDING_RESULTS_FILE" ]]; then
-    existente=$(sed 's/^[//; s/]$//' "$PENDING_RESULTS_FILE")
+    # Colchetes escapados: sem a \, o sed le "[//; s/]" como UMA classe de
+    # caracteres e nao tira nada -- a fila virava [[...],{...}], JSON que o
+    # servidor rejeita, e o lote inteiro (backup, benchmark) se perdia.
+    existente=$(sed 's/^\[//; s/\]$//' "$PENDING_RESULTS_FILE")
     [[ -n "$existente" ]] && newdev_results="$existente,$newdev_results"
   fi
   printf '[%s]' "$newdev_results" > "$PENDING_RESULTS_FILE"

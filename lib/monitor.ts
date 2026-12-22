@@ -19,7 +19,7 @@ import redis from './redis';
 // AGENT_BIN mudar -- nao mudar isso foi o motivo do host-info ter ficado
 // invisivel: o codigo novo foi adicionado sem bump, entao nenhum host
 // existente jamais teria motivo pra se atualizar sozinho.
-export const AGENT_VERSION = '2.22.0';
+export const AGENT_VERSION = '2.22.1';
 
 // Ritmo da frota. O agente le nextIntervalSec do heartbeat e reescreve o
 // proprio timer quando muda, entao trocar estes numeros (ou marcar um host
@@ -1579,6 +1579,11 @@ export async function setTunnelEnabled(hostName: string, enabled: boolean) {
 // divergem, mesmo que um dia o `us` passe a aplicar a sugestao de verdade.
 const TUNNEL_PORT_RANGE_START = 7701;
 const TUNNEL_PORT_RANGE_END = 7799;
+// A ultima porta da faixa e' do iperf3 de medicao no `us`
+// (iperf3-bench.service, ver srv_disk_test.sh e PLANO-MULTI-SERVIDOR.md 6).
+// Fica dentro da faixa pra nao abrir porta nova no nftables, mas o
+// alocador de tunel para uma antes. A regra do firewall continua 7701-7799.
+export const IPERF_BENCH_PORT = 7799;
 
 async function nextTunnelPort(db: Db, excludeHost: string) {
   const used = await db
@@ -1587,7 +1592,7 @@ async function nextTunnelPort(db: Db, excludeHost: string) {
     .toArray();
   const usedPorts = new Set(used.map((h) => h.tunnelPort));
   let port = TUNNEL_PORT_RANGE_START;
-  while (usedPorts.has(port)) {
+  while (usedPorts.has(port) || port === IPERF_BENCH_PORT) {
     port++;
     if (port > TUNNEL_PORT_RANGE_END) {
       throw new Error(`faixa de portas de tunel esgotada (${TUNNEL_PORT_RANGE_START}-${TUNNEL_PORT_RANGE_END})`);
