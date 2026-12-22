@@ -877,6 +877,11 @@ async function ensureMonitorIndexes(db: Db) {
       db.collection('monitor_routines').createIndexes([
         { key: { name: 1 }, unique: true, name: 'name_unique' },
       ]),
+      // Sem TTL: medicao e' rara e serve justamente pra comparar com a de
+      // meses atras. O teto e' por quantidade (MAX_BENCH_POR_HOST).
+      db.collection('monitor_benchmarks').createIndexes([
+        { key: { host: 1, collectedAt: -1 }, name: 'host_collectedAt' },
+      ]),
     ]);
     monitorIndexesEnsured = true;
   } catch (error) {
@@ -1338,6 +1343,19 @@ export async function registerHeartbeat(payload: HeartbeatPayload, headers: Head
       // atras) e enfileiraria outro job redundante bem no heartbeat que
       // acabou de entregar o resultado fresco.
       infoCollectedAt = now;
+    }
+
+    // Medicao do host (live/bin/srv_disk_test.sh): o script deixa o JSON na
+    // mesma fila do agente que o backup usa, entao nao precisou de rota nem
+    // de mudanca no agente. Historico proprio, nao sobrescrito: o valor
+    // esta em comparar rodadas e provedores (Linode x Vultr).
+    for (const result of lote) {
+      if (result.type !== 'bench' || result.id !== 'host-bench' || !result.message) continue;
+      try {
+        await ingestBench(db, host, result.message, now);
+      } catch (error) {
+        console.error('bench invalido:', error);
+      }
     }
 
     // Inventario de servicos. Canal proprio ('inventory'), pelo mesmo
@@ -2349,7 +2367,50 @@ export async function deleteHost(hostName: string) {
     db.collection<MonitorHost>('monitor_hosts').deleteOne({ name: host }),
     db.collection('monitor_agent_jobs').deleteMany({ host }),
     db.collection('monitor_results').deleteMany({ host }),
+    db.collection('monitor_benchmarks').deleteMany({ host }),
   ]);
+}
+
+// ---------------------------------------------------------------- medicoes
+// Uma rodada do srv_disk_test.sh. `data` e' o JSON do script como veio
+// (meta, disco, cpu, mem, rede -- ver o cabecalho do script); a tela le os
+// campos que conhece e mostra o resto cru.
+export type HostBench = {
+  host: string;
+  collectedAt: Date;
+  receivedAt: Date;
+  data: Record<string, unknown>;
+};
+
+const MAX_BENCH_POR_HOST = 30;
+
+async function ingestBench(db: Db, host: string, message: string, now: Date) {
+  if (message.length > 32_000) return;
+  const data: unknown = JSON.parse(message);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+  const quando = new Date(String((data as { meta?: { data?: unknown } }).meta?.data ?? ''));
+  // Data do script, nao da chegada: o resultado pode ficar horas na fila
+  // de um host offline. Futuro absurdo (relogio torto) cai na chegada.
+  const collectedAt = Number.isNaN(quando.getTime()) || quando.getTime() > now.getTime() + 3600_000 ? now : quando;
+  const col = db.collection<HostBench>('monitor_benchmarks');
+  // Upsert por host+data: a corrida do script com o agente na fila pode
+  // entregar a mesma rodada duas vezes (ver comentario no script).
+  await col.updateOne({ host, collectedAt }, { $set: { host, collectedAt, receivedAt: now, data: data as Record<string, unknown> } }, { upsert: true });
+  const sobra = await col.find({ host }).sort({ collectedAt: -1 }).skip(MAX_BENCH_POR_HOST).project({ _id: 1 }).toArray();
+  if (sobra.length) await col.deleteMany({ _id: { $in: sobra.map((d) => d._id) } });
+}
+
+export async function listHostBenchmarks(hostName: string, limit = 10) {
+  const host = normalizeHostName(hostName);
+  const client = await clientPromise;
+  const docs = await client
+    .db()
+    .collection<HostBench>('monitor_benchmarks')
+    .find({ host })
+    .sort({ collectedAt: -1 })
+    .limit(limit)
+    .toArray();
+  return docs.map((d) => ({ collectedAt: d.collectedAt.toISOString(), data: d.data }));
 }
 
 export async function getMonitorOverview() {

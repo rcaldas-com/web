@@ -47,7 +47,11 @@ FIREFOX_URL="https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64
 default_apps="sudo rsync curl tmux python3-pip openssh-server dnsutils wget \
   iperf3 sed git bash-completion pv net-tools nftables chrony fio \
   nmap iputils-ping ipvsadm unattended-upgrades jq htop iotop sysstat \
-  ca-certificates apt-transport-https lsb-release debian-goodies"
+  ca-certificates apt-transport-https lsb-release debian-goodies \
+  sysbench mtr-tiny hdparm speedtest-cli"
+# A ultima linha e' o que o live/bin/srv_disk_test.sh usa pra medir o host
+# (resultado vai pra pagina do host no Monitor). Nomes conferidos no
+# Debian 13 -- um nome errado aqui derruba o lote inteiro do apt.
 
   # gnupg2
   # shim-signed

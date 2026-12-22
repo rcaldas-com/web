@@ -1,7 +1,13 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireAdminPage } from '@/lib/auth';
-import { getMonitorHost, getFirewallPlan, renderNftablesSuggestion, renderRouterDropins } from '@/lib/monitor';
+import {
+  getMonitorHost,
+  getFirewallPlan,
+  listHostBenchmarks,
+  renderNftablesSuggestion,
+  renderRouterDropins,
+} from '@/lib/monitor';
 import {
   toggleDdnsAction,
   disableTunnelAction,
@@ -48,6 +54,39 @@ function field(label: string, value: React.ReactNode) {
   );
 }
 
+// Le um caminho "a.b.c" do JSON do srv_disk_test.sh. Campo ausente = teste
+// pulado naquela rodada (ferramenta faltando, porta fechada...).
+function pega(data: Record<string, unknown>, caminho: string): number | string | undefined {
+  let v: unknown = data;
+  for (const k of caminho.split('.')) {
+    if (v == null || typeof v !== 'object') return undefined;
+    v = (v as Record<string, unknown>)[k];
+  }
+  return typeof v === 'number' || typeof v === 'string' ? v : undefined;
+}
+
+function par(a?: number | string, b?: number | string, sufixo = '') {
+  if (a == null && b == null) return '–';
+  return `${a ?? '?'} / ${b ?? '?'}${sufixo}`;
+}
+
+// Colunas na ordem de importancia pra escolher VPS: o que mais varia entre
+// provedores (fsync, steal, latencia ate o us) vem antes do que quase
+// nunca decide (memoria).
+const COLUNAS_BENCH: { titulo: string; dica: string; valor: (d: Record<string, unknown>) => string }[] = [
+  { titulo: 'máquina', dica: 'provedor, vCPU, memória', valor: (d) => `${pega(d, 'meta.provedor') ?? '?'} · ${pega(d, 'meta.vcpus') ?? '?'} vCPU · ${Math.round(Number(pega(d, 'meta.mem_mib') ?? 0) / 1024)} GiB` },
+  { titulo: 'fsync IOPS', dica: 'escrita 4k + fdatasync; p99 em µs — o que o journal do Mongo sente', valor: (d) => (pega(d, 'disco.fsync.iops') != null ? `${pega(d, 'disco.fsync.iops')} (p99 ${pega(d, 'disco.fsync.p99_us') ?? '?'}µs)` : '–') },
+  { titulo: '4k IOPS L/E', dica: 'aleatório, fila 64', valor: (d) => par(pega(d, 'disco.alea.leitura_iops'), pega(d, 'disco.alea.escrita_iops')) },
+  { titulo: 'seq MiB/s L/E', dica: '1M sequencial, fila 64', valor: (d) => par(pega(d, 'disco.seq.leitura_mibs'), pega(d, 'disco.seq.escrita_mibs')) },
+  { titulo: 'CPU 1t / Nt', dica: 'sysbench eventos/s; escala = Nt ÷ (1t × N)', valor: (d) => (pega(d, 'cpu.eventos_1t') != null ? `${pega(d, 'cpu.eventos_1t')} / ${pega(d, 'cpu.eventos_nt') ?? '?'} (${pega(d, 'cpu.escala_pct') ?? '?'}%)` : '–') },
+  { titulo: 'steal', dica: '% de CPU tomada pelo hypervisor durante a carga', valor: (d) => (pega(d, 'cpu.steal_pct') != null ? `${pega(d, 'cpu.steal_pct')}%` : '–') },
+  { titulo: 'até o us', dica: 'ping médio / conexão TLS pronta, ms', valor: (d) => par(pega(d, 'rede.ping.us.ms'), pega(d, 'rede.us.tls_ms'), ' ms') },
+  { titulo: 'iperf us ↓/↑', dica: '4 fluxos, Mbps (1 fluxo no JSON)', valor: (d) => par(pega(d, 'rede.iperf.recebe_4f_mbps'), pega(d, 'rede.iperf.envio_4f_mbps')) },
+  { titulo: 'Cloudflare ↓/↑', dica: '1 fluxo até o POP mais próximo, Mbps', valor: (d) => par(pega(d, 'rede.cloudflare.down_mbps'), pega(d, 'rede.cloudflare.up_mbps')) },
+  { titulo: 'speedtest ↓/↑', dica: 'Mbps', valor: (d) => par(pega(d, 'rede.speedtest.down_mbps'), pega(d, 'rede.speedtest.up_mbps')) },
+  { titulo: 'memória 1M', dica: 'sysbench, N threads, MiB/s', valor: (d) => String(pega(d, 'mem.tn_1m_mibs') ?? '–') },
+];
+
 export default async function MonitorHostPage({ params }: { params: Promise<{ host: string }> }) {
   const { host: hostParam } = await params;
   await requireAdminPage(`/monitor/${hostParam}`);
@@ -56,6 +95,7 @@ export default async function MonitorHostPage({ params }: { params: Promise<{ ho
   const firewallPlan = await getFirewallPlan(hostParam);
   const firewallSuggestion = firewallPlan ? renderNftablesSuggestion(firewallPlan) : '';
   const routerDropins = firewallPlan ? renderRouterDropins(firewallPlan) : [];
+  const benchmarks = await listHostBenchmarks(hostParam);
 
   return (
     <main className="min-h-screen bg-zinc-100 dark:bg-zinc-950">
@@ -118,6 +158,51 @@ export default async function MonitorHostPage({ params }: { params: Promise<{ ho
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Ainda sem dados. Coleta automática a cada ~14h, ou clique em &quot;forçar coleta agora&quot; e espere até 2
               heartbeats (o job é buscado num, o resultado chega no próximo).
+            </p>
+          )}
+        </section>
+
+        <section className="mb-6 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+          <h2 className="mb-2 font-semibold text-zinc-950 dark:text-zinc-50">Desempenho</h2>
+          {benchmarks.length ? (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-zinc-500 dark:text-zinc-400">
+                    <tr>
+                      <th className="whitespace-nowrap py-1 pr-3 font-medium">quando</th>
+                      {COLUNAS_BENCH.map((c) => (
+                        <th key={c.titulo} title={c.dica} className="whitespace-nowrap py-1 pr-3 font-medium">
+                          {c.titulo}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="text-zinc-800 dark:text-zinc-200">
+                    {benchmarks.map((b) => (
+                      <tr key={b.collectedAt} className="border-t border-zinc-100 dark:border-zinc-800">
+                        <td className="whitespace-nowrap py-1 pr-3">{formatDate(b.collectedAt)}</td>
+                        {COLUNAS_BENCH.map((c) => (
+                          <td key={c.titulo} className="whitespace-nowrap py-1 pr-3 tabular-nums">
+                            {c.valor(b.data)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <details className="mt-3">
+                <summary className="cursor-pointer text-xs text-zinc-500 dark:text-zinc-400">JSON completo da última medição</summary>
+                <pre className="mt-2 overflow-x-auto rounded bg-zinc-50 p-3 text-xs text-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">
+                  {JSON.stringify(benchmarks[0].data, null, 2)}
+                </pre>
+              </details>
+            </>
+          ) : (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Nenhuma medição ainda. No host: <code>sudo srv_disk_test.sh</code> (disco, CPU e rede; ~15 min, ou{' '}
+              <code>-r</code> pra ~5 min). O resultado chega no heartbeat seguinte.
             </p>
           )}
         </section>
