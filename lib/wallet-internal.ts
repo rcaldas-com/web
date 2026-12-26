@@ -50,8 +50,9 @@ export function previewUserWalletsClose(userId: string): Promise<SweepPreview> {
   return callWallet<SweepPreview>('preview', userId, 30_000);
 }
 
-// Varre e encerra as carteiras custodiadas e apaga os documentos de carteira
-// do usuário. Lança erro se algo falhar, e nesse caso o wallet não apagou nada.
+// Varre e encerra as carteiras custodiadas e arquiva os documentos (o histórico
+// fica no wallet, com nome e email). Lança erro se algo falhar; o que o wallet
+// já fez fica registrado lá como encerramento interrompido.
 // Timeout longo: são algumas transações por carteira na rede Stellar.
 export async function closeUserWallets(userId: string): Promise<void> {
   await callWallet<{ ok: true; closed: string[] }>('close', userId, 180_000);

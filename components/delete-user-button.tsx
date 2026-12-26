@@ -41,6 +41,7 @@ export default function DeleteUserButton({ userId, userName, userEmail }: Delete
       const message =
         `Excluir ${userName} (${userEmail})?\n\n` +
         walletSummary +
+        'O histórico do wallet (movimentações, carteiras encerradas, nome e email) fica guardado.\n' +
         'Carros e manutenções permanecem. Nenhum email é enviado.\n\n' +
         'Essa ação não pode ser desfeita. Confirma?';
 

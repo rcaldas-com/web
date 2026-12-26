@@ -48,9 +48,11 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
       return { success: false, message: 'Não é possível excluir o administrador master.' };
     }
 
-    // 1) O wallet varre e encerra a(s) carteira(s) Stellar custodiada(s) e
-    // apaga os docs de carteira (inclusive as externas, somente leitura) —
-    // aborta sem apagar nada se falhar.
+    // 1) O wallet varre e encerra a(s) carteira(s) Stellar custodiada(s),
+    // ARQUIVA os docs delas com o histórico (walletClosure, com nome e email,
+    // porque o doc do usuário some no passo 6) e apaga as carteiras externas.
+    // As movimentações (deposit/withdraw/conversion) nunca são apagadas.
+    // Aborta a exclusão inteira se falhar (inclusive saque pendente).
     try {
       await closeUserWallets(userId);
     } catch (err) {
@@ -62,7 +64,7 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
       };
     }
 
-    // 2) (os docs de wallet já foram apagados pelo wallet no passo 1)
+    // 2) (as carteiras já foram tratadas pelo wallet no passo 1)
 
     // 3) Dados do módulo finance (web).
     await db.collection('financeProfile').deleteMany({ userId });
