@@ -120,6 +120,13 @@ export default async function ServicosPage() {
                       </span>
                     ) : !s.health ? (
                       <span className="text-zinc-400 dark:text-zinc-600">aguardando</span>
+                    ) : s.health.ok && s.health.degraded?.length ? (
+                      <span
+                        className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                        title={`de pé, mas sem: ${s.health.degraded.join(', ')} (não abre incidente)`}
+                      >
+                        degradado
+                      </span>
                     ) : s.health.ok ? (
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                         ok{s.health.status ? ` ${s.health.status}` : ''}

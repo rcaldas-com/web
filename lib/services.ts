@@ -119,6 +119,10 @@ export type ServiceHealth = {
   // tela dizer "fora ha 12 min" em vez de so' "fora".
   since: Date;
   consecutiveFailures: number;
+  // Respondeu 200 com {"status":"degraded","falhou":[...]} (HEALTH.md):
+  // de pé, mas com dependência não essencial fora. Só aviso na tela --
+  // nunca abre incidente, e não mexe em `ok`/`since`.
+  degraded?: string[];
 };
 
 // Estado do repo de deploy no host alvo. E' o que detecta a deriva que

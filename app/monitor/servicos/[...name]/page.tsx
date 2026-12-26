@@ -107,7 +107,7 @@ export default async function ServicoPage({ params }: { params: Promise<{ name: 
               !svc.health
                 ? 'aguardando a primeira sondagem'
                 : svc.health.ok
-                  ? `ok${svc.health.status ? ` (HTTP ${svc.health.status})` : ''} desde ${formatDate(svc.health.since)}`
+                  ? `ok${svc.health.status ? ` (HTTP ${svc.health.status})` : ''}${svc.health.degraded?.length ? `, degradado: sem ${svc.health.degraded.join(', ')}` : ''} desde ${formatDate(svc.health.since)}`
                   : `FORA: ${svc.health.message ?? 'sem resposta'} desde ${formatDate(svc.health.since)}`
             )}
           {svc.backup?.method &&

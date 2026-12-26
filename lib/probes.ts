@@ -32,7 +32,7 @@ const TIMEOUT_MS = 10_000;
 // janela viraria email. Duas a 60s nao acontecem por reinicio.
 const FALHAS_PRA_INCIDENTE = 2;
 
-type Resultado = { ok: boolean; status?: number; message?: string };
+type Resultado = { ok: boolean; status?: number; message?: string; degraded?: string[] };
 
 async function sondar(url: string): Promise<Resultado> {
   try {
@@ -49,7 +49,7 @@ async function sondar(url: string): Promise<Resultado> {
     // So' 5xx e' "fora": 401/403/404 sao o servico respondendo (webssh
     // atras de senha devolve 401 e esta perfeitamente vivo).
     if (res.status >= 500) return { ok: false, status: res.status, message: `HTTP ${res.status}` };
-    return { ok: true, status: res.status };
+    return { ok: true, status: res.status, degraded: await lerDegraded(res) };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     if (msg.includes('timeout') || msg.includes('aborted')) return { ok: false, message: `sem resposta em ${TIMEOUT_MS / 1000}s` };
@@ -57,6 +57,27 @@ async function sondar(url: string): Promise<Resultado> {
     // (ECONNREFUSED, ENOTFOUND, certificado) vem em error.cause.
     const causa = (error as { cause?: { code?: string; message?: string } })?.cause;
     return { ok: false, message: causa?.code || causa?.message || msg };
+  }
+}
+
+// URL de /api/health (HEALTH.md) responde 200 com status "degraded" quando
+// uma dependência não essencial (Redis) está fora. Qualquer outra resposta
+// -- HTML, JSON de outro formato, corpo grande -- é só ignorada: o corpo
+// nunca decide se o serviço está fora, quem decide é o status HTTP.
+async function lerDegraded(res: Response): Promise<string[] | undefined> {
+  if (res.status !== 200 || !(res.headers.get('content-type') || '').includes('application/json')) {
+    await res.body?.cancel().catch(() => {});
+    return undefined;
+  }
+  try {
+    const texto = await res.text();
+    if (texto.length > 2048) return undefined;
+    const corpo = JSON.parse(texto) as { status?: unknown; falhou?: unknown };
+    if (corpo.status !== 'degraded' || !Array.isArray(corpo.falhou)) return undefined;
+    const nomes = corpo.falhou.filter((n): n is string => typeof n === 'string').map((n) => n.slice(0, 20)).slice(0, 5);
+    return nomes.length ? nomes : ['?'];
+  } catch {
+    return undefined;
   }
 }
 
@@ -71,6 +92,7 @@ async function registrar(db: Db, svc: Pick<MonitorService, 'name' | 'url' | 'hea
     checkedAt: now,
     since: antes && antes.ok === r.ok ? antes.since : now,
     consecutiveFailures: seguidas,
+    ...(r.degraded ? { degraded: r.degraded } : {}),
   };
   await db.collection<MonitorService>('monitor_services').updateOne({ name: svc.name }, { $set: { health } });
 
