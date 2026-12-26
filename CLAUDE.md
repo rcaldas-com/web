@@ -285,16 +285,19 @@ memória.
 | **redis** | interno | um só, compartilhado | |
 | **S3** | externo | — | usado por car, wallet e backup; RC Web vai usar em breve. Se monitorar como serviço ainda está em aberto |
 | **Mailu** | MX `us.rcaldas.com` | `/mailu` | só SMTP; IMAP/POP desativados de propósito |
-| **Webssh** | `us.rcaldas.com` | `/var/rcaldas/webssh` | `wssh --address='127.0.0.1' --policy=reject --port=8899` — **script manual em background** |
-| **Webvnc** (noVNC) | `acesso.rcaldas.com` | `/var/rcaldas/webvnc` | `./utils/novnc_proxy --vnc localhost:7759 --listen localhost:6081` — **script manual em background** |
+| **Webssh** | `us.rcaldas.com` | `/var/rcaldas/webssh` | `webssh.service` (systemd, user `rcaldas`): `venv/bin/wssh --address=127.0.0.1 --policy=reject --port=8899` |
+| **Webvnc** (noVNC) | `acesso.rcaldas.com` | `/var/rcaldas/webvnc` | `webvnc.service` (systemd, user `rcaldas`): `noVNC-1.5.0/utils/novnc_proxy --vnc localhost:7759 --listen localhost:6081` |
 
-Dois pontos que o cadastro deve atacar primeiro, porque já são fragilidade
+Dois pontos que o cadastro deveria atacar primeiro, por serem fragilidade
 conhecida:
 
-- **Webssh e Webvnc rodam por script manual em background** — sem systemd,
-  sem restart automático, sem log rotacionado. Um reboot do `us` derruba os
-  dois silenciosamente, e são justamente as ferramentas de acesso de
-  emergência. Viraram unit de systemd é o conserto óbvio.
+- **Webssh e Webvnc — resolvido.** Rodavam por script manual em background:
+  sem restart automático, e um reboot do `us` derrubava os dois em
+  silêncio, justamente as ferramentas de acesso de emergência. Hoje são
+  `webssh.service` e `webvnc.service` (`/etc/systemd/system`, `Restart=always`,
+  `User=rcaldas`, sobem no boot; log no journal). Os dois ouvem só em
+  127.0.0.1 e chegam ao público pelo HAProxy. A sondagem do Monitor
+  (`lib/probes.ts`) cobre a queda.
 - **Rota de hostname é fácil de esquecer.** Um domínio habilitado para
   links curtos no Monitor **também precisa de entrada no `hosts.map` do
   HAProxy** — sem ela cai no backend `Default`, que redireciona pra
