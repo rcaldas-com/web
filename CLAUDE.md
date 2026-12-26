@@ -5,8 +5,10 @@ Next.js app deployed as `registry.rcaldas.com/rcaldas/web` from
 (SSH alias `us`, see `~/.ssh/config`). **Deploy é por pipeline desde
 25/08/2026** — commit no repo dispara build num worker, a promoção escreve
 a tag no `docker-compose.prod.yml` e o host reconcilia. Ver `CICD.md`. A
-imagem ainda pode ser construída à mão, mas não é mais o caminho normal. `web`, `wallet`, and `emailer`
-services all share one `.env` file at `/var/rcaldas/rcaldas/.env`.
+imagem ainda pode ser construída à mão, mas não é mais o caminho normal. `web`, `car` and `wallet`
+share `/var/rcaldas/rcaldas/.env`; each also has its own file for what only it
+uses (`.env.web` here). Since 26/12/2026 no other service (emailer, Grafana)
+reads the shared `.env` — map of every file in `../env-example`.
 
 Modules in this app: user management/auth, finance ("saldo disponível",
 cartões), "habitar", "digitar", and — as of this work — host provisioning
@@ -90,9 +92,13 @@ commit them). Since 04/12/2026 a secret only `web` uses goes in
 `/var/rcaldas/rcaldas/.env.web` (extra `env_file` of `web` only), not in the
 shared `.env` that every app container reads — see `env-example`. In
 `.env.web`: `CF_TOKEN` / `CF_ZONE_ID` (Cloudflare, for centralized DDNS),
-`GITHUB_TOKEN` (promotion/reconcile, `lib/promote.ts`).
-Still in the shared `.env` until each is rotated: `PROVISION_TOKEN` (shared
-secret for `register-tunnel-key` and `init-auto`).
+`GITHUB_TOKEN` (promotion/reconcile, `lib/promote.ts`), `ALERT_EMAIL`,
+`PROVISION_TOKEN` (shared secret for `register-tunnel-key` and `init-auto`)
+and `LOG_ALERT_TOKEN` (Grafana webhook; same value in `.env.grafana`).
+Still in the shared `.env` because web, car and wallet all read them:
+`AUTH_SECRET`, `MONGO_URI`, `INTERNAL_TICK_SECRET` (the wallet's internal
+routes also require an admin session, so it adds nothing beyond `AUTH_SECRET`
+for whoever reads that file).
 
 **Hostnames — qual serve o quê (revisado em 22/08/2026):**
 
