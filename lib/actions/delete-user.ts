@@ -4,11 +4,19 @@ import { ObjectId } from 'mongodb';
 import { revalidatePath } from 'next/cache';
 import { requireAdmin, isMasterAdmin } from '@/lib/auth';
 import clientPromise from '@/lib/mongodb';
-import { previewSweep, sweepAndCloseUserWallets, deleteUserWalletDocs, type SweepPreview } from '@/lib/wallet-sweep';
+import { previewUserWalletsClose, closeUserWallets, type SweepPreview } from '@/lib/wallet-internal';
 
 export async function getUserDeletionPreview(userId: string): Promise<SweepPreview> {
   await requireAdmin();
-  return previewSweep(userId);
+  try {
+    return await previewUserWalletsClose(userId);
+  } catch (err) {
+    // Sem a prévia não dá pra saber o que vai acontecer com as carteiras:
+    // bloqueia a exclusão em vez de seguir no escuro.
+    console.error('Falha na prévia das carteiras do usuário:', err);
+    const detail = err instanceof Error ? ` (${err.message})` : '';
+    return { blocked: true, reason: `Não foi possível consultar as carteiras do usuário no wallet${detail}. Nada foi feito.` };
+  }
 }
 
 export type DeleteUserState = {
@@ -40,10 +48,11 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
       return { success: false, message: 'Não é possível excluir o administrador master.' };
     }
 
-    // 1) Varre e encerra a(s) carteira(s) Stellar custodiada(s) — aborta sem
-    // apagar nada se falhar.
+    // 1) O wallet varre e encerra a(s) carteira(s) Stellar custodiada(s) e
+    // apaga os docs de carteira (inclusive as externas, somente leitura) —
+    // aborta sem apagar nada se falhar.
     try {
-      await sweepAndCloseUserWallets(userId);
+      await closeUserWallets(userId);
     } catch (err) {
       console.error('Falha ao varrer carteira Stellar do usuário:', err);
       const detail = err instanceof Error ? ` (${err.message})` : '';
@@ -53,8 +62,7 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
       };
     }
 
-    // 2) Docs de wallet (já esvaziados/encerrados, ou readOnly sem fundo custodiado).
-    await deleteUserWalletDocs(userId);
+    // 2) (os docs de wallet já foram apagados pelo wallet no passo 1)
 
     // 3) Dados do módulo finance (web).
     await db.collection('financeProfile').deleteMany({ userId });
