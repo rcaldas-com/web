@@ -58,6 +58,9 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
+  // /api/health (HEALTH.md) fica FORA de propósito: um 307 pro /login faria
+  // a sondagem do Monitor e o balanceador acharem que está tudo bem, porque
+  // só 5xx conta como fora.
   matcher: [
     '/dashboard/:path*',
     '/wallet/:path*',
