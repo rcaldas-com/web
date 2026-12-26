@@ -5,17 +5,36 @@ import { revalidatePath } from 'next/cache';
 import { requireAdmin, isMasterAdmin } from '@/lib/auth';
 import clientPromise from '@/lib/mongodb';
 import { previewUserWalletsClose, closeUserWallets, type SweepPreview } from '@/lib/wallet-internal';
+import { previewCarUserPurge, purgeCarUserData, type CarUserPreview } from '@/lib/car-internal';
+import { deleteLink } from '@/lib/shortlinks';
 
-export async function getUserDeletionPreview(userId: string): Promise<SweepPreview> {
+export type UserDeletionPreview =
+  | Extract<SweepPreview, { blocked: true }>
+  | (Extract<SweepPreview, { blocked: false }> & { car: CarUserPreview; shortLinks: number });
+
+// Sem a prévia de um dos apps não dá pra saber o que vai acontecer lá:
+// bloqueia a exclusão em vez de seguir no escuro.
+export async function getUserDeletionPreview(userId: string): Promise<UserDeletionPreview> {
   await requireAdmin();
+  let wallet: SweepPreview;
   try {
-    return await previewUserWalletsClose(userId);
+    wallet = await previewUserWalletsClose(userId);
   } catch (err) {
-    // Sem a prévia não dá pra saber o que vai acontecer com as carteiras:
-    // bloqueia a exclusão em vez de seguir no escuro.
     console.error('Falha na prévia das carteiras do usuário:', err);
     const detail = err instanceof Error ? ` (${err.message})` : '';
     return { blocked: true, reason: `Não foi possível consultar as carteiras do usuário no wallet${detail}. Nada foi feito.` };
+  }
+  if (wallet.blocked) return wallet;
+  try {
+    const car = await previewCarUserPurge(userId);
+    const shortLinks = ObjectId.isValid(userId)
+      ? await (await clientPromise).db().collection('short_links').countDocuments({ createdBy: new ObjectId(userId) })
+      : 0;
+    return { ...wallet, car, shortLinks };
+  } catch (err) {
+    console.error('Falha na prévia dos dados do usuário no car:', err);
+    const detail = err instanceof Error ? ` (${err.message})` : '';
+    return { blocked: true, reason: `Não foi possível consultar os dados do usuário no car${detail}. Nada foi feito.` };
   }
 }
 
@@ -24,10 +43,13 @@ export type DeleteUserState = {
   message: string;
 };
 
-// Exclui um usuário e tudo que é pessoal dele nos três apps (web, wallet,
-// car/web), preservando carros e manutenções (car/web administra só o acesso
-// a eles). Nenhum email é enviado. A carteira Stellar custodiada é varrida e
-// encerrada primeiro — se essa etapa falhar, nada mais é apagado.
+// Exclui um usuário e tudo que é pessoal dele nos três apps. Cada app apaga o
+// que é seu: o wallet encerra as carteiras (o histórico financeiro fica), o car
+// apaga acessos, listas de compra com fotos e tokens (carros e manutenções
+// ficam; o carro sem outro dono fica sem dono, e apagar é pelo car), o web
+// apaga o financeiro e por último o documento `user`. Nenhum email é enviado.
+// Se uma etapa falha, as seguintes não rodam e o usuário continua existindo;
+// repetir a exclusão é seguro (wallet e car não refazem o que já fizeram).
 export async function deleteUserAction(userId: string): Promise<DeleteUserState> {
   try {
     await requireAdmin();
@@ -50,7 +72,7 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
 
     // 1) O wallet varre e encerra a(s) carteira(s) Stellar custodiada(s),
     // ARQUIVA os docs delas com o histórico (walletClosure, com nome e email,
-    // porque o doc do usuário some no passo 6) e apaga as carteiras externas.
+    // porque o doc do usuário some no passo 5) e apaga as carteiras externas.
     // As movimentações (deposit/withdraw/conversion) nunca são apagadas.
     // Aborta a exclusão inteira se falhar (inclusive saque pendente).
     try {
@@ -64,7 +86,18 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
       };
     }
 
-    // 2) (as carteiras já foram tratadas pelo wallet no passo 1)
+    // 2) O car apaga o que é dele (S3 primeiro). Antes do financeiro do web:
+    // se falhar, o usuário continua inteiro no web e dá pra repetir.
+    try {
+      await purgeCarUserData(userId);
+    } catch (err) {
+      console.error('Falha ao apagar os dados do usuário no car:', err);
+      const detail = err instanceof Error ? ` (${err.message})` : '';
+      return {
+        success: false,
+        message: `O wallet já concluiu a parte dele, mas falhou ao apagar os dados do usuário no car. O usuário não foi excluído — tente de novo.${detail}`,
+      };
+    }
 
     // 3) Dados do módulo finance (web).
     await db.collection('financeProfile').deleteMany({ userId });
@@ -72,28 +105,22 @@ export async function deleteUserAction(userId: string): Promise<DeleteUserState>
     await db.collection('financeExpense').deleteMany({ userId });
     await db.collection('financeInstallment').deleteMany({ userId });
     await db.collection('financeMonth').deleteMany({ userId });
+    // Registro de alterações do financeiro do usuário (userId = dono do dado;
+    // até 12/2026 ficava pra trás). As entradas em que ele foi só o autor, via
+    // personificação, são do financeiro de outra pessoa e ficam.
+    await db.collection('financeJournal').deleteMany({ userId });
 
-    // 4) car/web: acessos a carros e wishlist são pessoais — carros e reparos
-    // ficam. wishcar não tem referência direta a usuário, só à wishlist.
-    const userWishlists = await db
-      .collection('wishlist')
-      .find({ user: userObjectId }, { projection: { _id: 1 } })
-      .toArray();
-    const wishlistIds = userWishlists.map((w) => w._id);
-    if (wishlistIds.length > 0) {
-      await db.collection('wishcar').deleteMany({ wishlistId: { $in: wishlistIds } });
-    }
-    await db.collection('wishlist').deleteMany({ user: userObjectId });
-    await db.collection('user_car_access').deleteMany({
-      $or: [{ userId: userObjectId }, { userId }],
-    });
+    // Links curtos do usuário, com o arquivo em disco quando é upload (mesma
+    // função do botão de apagar link; arquivo de link 'existing' fica).
+    const links = await db.collection('short_links').find({ createdBy: userObjectId }, { projection: { _id: 1 } }).toArray();
+    for (const link of links) await deleteLink(link._id.toString(), userId);
 
-    // 5) Tokens de verificação/reset acumulados pelo email (compartilhado pelos 3 apps).
+    // 4) Tokens de verificação/reset do web (o car já apagou os dele e estes).
     if (userDoc.email) {
       await db.collection('rcaldas_token').deleteMany({ email: userDoc.email });
     }
 
-    // 6) O usuário em si.
+    // 5) O usuário em si.
     await db.collection('user').deleteOne({ _id: userObjectId });
 
     revalidatePath('/configuracoes/usuarios');

@@ -38,9 +38,25 @@ export default function DeleteUserButton({ userId, userName, userEmail }: Delete
               .join('\n')}\n\n${closing ? 'A conta on-chain será ENCERRADA (accountMerge).\n\n' : ''}`
           : 'O usuário não tem saldo em carteira.\n\n';
 
+      const { car } = preview;
+      const carParts = [
+        car.accesses && `${car.accesses} acesso(s) a carros`,
+        car.wishlists && `${car.wishlists} lista(s) de compra com ${car.wishcars} anúncio(s) e ${car.wishcarPhotos} foto(s)`,
+        preview.shortLinks && `${preview.shortLinks} link(s) curto(s), com o arquivo quando é upload`,
+      ].filter(Boolean);
+      const carSummary = carParts.length > 0 ? `Será apagado: ${carParts.join('; ')}.\n\n` : '';
+      const orphanSummary =
+        car.orphanCars.length > 0
+          ? `ATENÇÃO: ${car.orphanCars.length === 1 ? 'este carro fica' : 'estes carros ficam'} sem nenhum dono (só o admin vê). Para apagar, use o car depois:\n${car.orphanCars
+              .map((c) => `  ${c.label} (${c.repairs} manutenções, ${c.files} arquivos)\n    ${c.url}`)
+              .join('\n')}\n\n`
+          : '';
+
       const message =
         `Excluir ${userName} (${userEmail})?\n\n` +
         walletSummary +
+        carSummary +
+        orphanSummary +
         'O histórico do wallet (movimentações, carteiras encerradas, nome e email) fica guardado.\n' +
         'Carros e manutenções permanecem. Nenhum email é enviado.\n\n' +
         'Essa ação não pode ser desfeita. Confirma?';
